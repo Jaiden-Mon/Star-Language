@@ -13,6 +13,7 @@
 #include "sema/types.h"
 #include "codegen/codegen.h"
 #include "library/library.h"
+#include "library/embedded.h"
 #include <stdexcept>
 #include <cstdlib>
 #include <cstring>
@@ -21,9 +22,50 @@
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 
 extern char** environ;
 namespace fs = std::filesystem;
+
+// Full path of the running compiler. argv[0] is just "vnm" when it is found through PATH.
+static fs::path self_path(const char* argv0) {
+#ifdef __APPLE__
+    char buf[4096];
+    uint32_t size = sizeof buf;
+    if (_NSGetExecutablePath(buf, &size) == 0) return fs::weakly_canonical(buf);
+#else
+    std::error_code ec;
+    if (auto p = fs::read_symlink("/proc/self/exe", ec); !ec) return p;
+#endif
+    return fs::weakly_canonical(argv0);
+}
+
+// A temporary directory that is removed, with its contents, when it goes out of scope.
+struct TempDir {
+    fs::path path;
+    TempDir() {
+        char name[] = "/tmp/vnm-lib.XXXXXX";
+        if (mkdtemp(name)) path = name;
+    }
+    ~TempDir() {
+        std::error_code ec;
+        if (!path.empty()) fs::remove_all(path, ec);
+    }
+};
+
+// Writes the built-in libraries to 'dir', so link_libraries can read them like any folder.
+static bool unpack_libraries(const fs::path& dir) {
+    if (dir.empty()) return false;
+    for (const auto& lib : embedded_libs) {
+        std::ofstream out(dir / lib.name);
+        out << lib.text;
+        out.close();
+        if (!out) return false;
+    }
+    return true;
+}
 
 // Runs a program without a shell, optionally with stdin and stdout redirected to files.
 static bool run(std::vector<std::string> args, const std::string& in = "", const std::string& out = "") {
@@ -96,7 +138,7 @@ static void print_usage(const char* prog) {
               << "  -o <path>    name of the executable (default: the file's name without '.vnm')\n"
               << "  -O           run the peephole optimizer\n"
               << "  -S           print the assembly instead of building an executable\n"
-              << "  --lib <dir>  library folder (default: 'lib' next to the compiler)\n"
+              << "  --lib <dir>  library folder (default: the built-in libraries)\n"
               << "  --tokens     print the token stream and stop\n"
               << "  --dump-ast   print the parsed AST and stop\n";
 }
@@ -107,8 +149,7 @@ int main(int argc, char* argv[]) {
     bool optimize = false;
     bool only_assembly = false;
     std::string path, output;
-    const fs::path home = fs::path(argv[0]).parent_path();   // where the compiler is
-    std::string lib_dir = (home / "lib").string();
+    std::string lib_dir;                                     // empty: use the built-in libraries
 
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
@@ -171,6 +212,14 @@ int main(int argc, char* argv[]) {
     if (!parser.errors().empty()) return 1;
     if (show_tokens || dump_ast) return 0;
 
+    TempDir builtin;                                         // must outlive link_libraries
+    if (lib_dir.empty()) {
+        if (!unpack_libraries(builtin.path)) {
+            std::cerr << "vnm: can't unpack the built-in libraries\n";
+            return 1;
+        }
+        lib_dir = builtin.path.string();
+    }
     const auto lib_errors = link_libraries(program, lib_dir);
     for (const auto& e : lib_errors) std::cerr << e << "\n";
     if (!lib_errors.empty()) return 1;
@@ -197,9 +246,12 @@ int main(int argc, char* argv[]) {
     }
     fs::path peephole;
     if (optimize) {
-        peephole = (home.empty() ? fs::path(".") : home) / "build" / "out" / "peephole";
+        const fs::path home = self_path(argv[0]).parent_path();
+        peephole = home / "build" / "out" / "peephole";                  // in the source tree
+        if (!fs::exists(peephole))
+            peephole = home.parent_path() / "libexec" / "vnm" / "peephole";   // installed
         if (!fs::exists(peephole)) {
-            std::cerr << "vnm: " << peephole.string() << " is missing; run 'make' first\n";
+            std::cerr << "vnm: the peephole optimizer is missing; run 'make' or 'make install'\n";
             return 1;
         }
     }

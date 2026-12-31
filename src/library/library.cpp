@@ -25,12 +25,17 @@ struct Linker {
         load(lib);
     }
 
-    void load(const std::string& name) {
-        if (!loaded.insert(name).second) return;
-        const std::string path = lib_dir + "/" + name + ".vnm";
-        std::ifstream file(path);
-        if (!file) { errors.push_back(path + ": library not found"); return; }
-        std::stringstream text;
+void load(const std::string& name) {
+    if (!loaded.insert(name).second) return;
+    std::string path = lib_dir + "/" + name + ".vnm";
+    std::ifstream file(path);
+#ifdef VNM_LIB_DIR
+    if (!file) {                       // not in the dev tree: try the installed stdlib
+        path = std::string(VNM_LIB_DIR) + "/" + name + ".vnm";
+        file.open(path);
+    }
+#endif
+    if (!file) { errors.push_back(path + ": library not found"); return; }        std::stringstream text;
         text << file.rdbuf();
 
         Lexer lexer(text.str());
