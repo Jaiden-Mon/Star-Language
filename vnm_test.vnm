@@ -1,0 +1,101 @@
+section .data: //just like assembly, sections work kindof the same way
+ 
+#include <io> from <std> //includes the library used by the code (compiler handeles that)
+ 
+//"#config" work alternatively to compiler flags 
+#config dec_skip: true  //declarated (C-like) funtions are default skipped, so they have to be explicitly called
+#config mem_default: fast_virtual //memory, when specified (with .phys) will be refer to the physicall address/space on memory, otherwise it'll default to the fastest place of memory (tested by the OS on instalation). 
+ 
+ 
+#define fmt_sum:     "Sum: %d"      
+#define fmt_prime:   "%d is prime"
+#define fmt_nprime:  "%d is not prime"
+#define fmt_fact:    "5! = %d"
+ 
+#let numbers: int32[5] = {2, 3, 4, 5, 6} //initializes the global variable, no need for section .bss. It is specifying the type here
+//otherwise it'll be:       32 * 5; or:     sizeof(int32)*5
+ 
+
+
+section .text:
+
+_start:
+
+class Animal {
+    int32 legs;
+public:
+    int32 weight[2] = {1, 2};
+    dec int32 get_legs() { return legs; }
+    /reset:
+        mov eax, 0
+        end
+    int32 age = 0;
+}
+
+
+
+struct Point { int32 x; int32 y; }
+
+#init printf()    //using the specific funtion included. run whatever setup this stdlib function needs before it's usable elsewhere
+ 
+//gonna show the 2 ways of declaring/calling functions here, if declared one way, has to be call that way
+//this is the assembly-like way:
+/factorial:     //slash to mean the function is skipped, otherwise, Assembly functions are called in orther (just like in Assembly)
+    push rbp
+    mov  rbp, rsp
+    push rbx
+    mov  ebx, edi          //ebx = n
+    cmp  ebx, 1
+    jg   .recurse
+    pop rbx
+    pop rbp
+    mov  eax, 1
+    end
+.recurse:
+    lea  edi, [ebx - 1]
+    call /factorial
+    imul eax, ebx
+    return
+ 
+//then, the C-like way: 
+dec outl int32 is_prime(int32 n) {  //"outl" is optional in this case, since compiler defaults to outline functions
+    //"dec" functions are always skipped
+    if (n < 2) return 0;
+    for (int32 i = 2; i * i <= n; i++) {
+        if (n % i == 0) return 0;
+    }
+    return 1;
+}
+ 
+//no need for "main" function tho. "main" here is just a convention. true start happens at the "_start:" label.
+dec inl int32 main(void) {
+    
+    int32 sum = 0;
+ 
+    for (uint16 i = 0; i < 5; i++) {
+        sum += numbers[i];
+    }
+    call printf(fmt_sum, sum);
+ 
+    uint16 i = 0;
+    while (i < 5) {
+        if (call is_prime(numbers[i])) //can be called like this
+        {
+            call printf(fmt_prime, numbers[i]);
+        } else {
+            call printf(fmt_nprime, numbers[i]);
+        }
+        i++;
+    }
+    int32 *fact = call malloc(sizeof(int32), 0x90000).phys;  //especified to be addresed at physical memory address: 0x90000
+    mov edi, 5         //set argument before calling, assembly-style function expects edi = n
+    call /factorial     //or like this
+    mov *fact, eax      //factorial returns its result in eax, not ebx
+ 
+    call printf(fmt_fact, *fact);
+ 
+    return 0;
+}
+ 
+call main(void);    //even main function, all functions need to be called
+

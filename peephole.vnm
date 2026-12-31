@@ -1,0 +1,44 @@
+// Reads assembly on stdin and drops a 'movsxd rax, eax' that repeats the line before it.
+section .data:
+#include <io> from <std>
+#let source: char[65536]
+
+section .text:
+#init read()
+#init printf()
+
+dec bool same(char* a, char* b) {
+    int32 i = 0;
+    while (a[i] != 0 && a[i] == b[i]) i++;
+    return a[i] == b[i];
+}
+
+dec int32 main(void) {
+    int32 size = 0;
+    char* chunk = call read();
+    while (*chunk != 0) {
+        for (int32 i = 0; chunk[i] != 0 && size < 65535; i++) {
+            source[size] = chunk[i];
+            size++;
+        }
+        chunk = call read();
+    }
+
+    char* line = source;
+    char* previous = "";
+    for (int32 i = 0; i < size; i++) {
+        if (source[i] == 10) {              // end of a line
+            source[i] = 0;
+            if (!(call same(line, "    movsxd rax, eax") && call same(previous, line))) {
+                call printf(line);
+                call printf("\n");
+            }
+            previous = line;
+            line = &source[i + 1];
+        }
+    }
+    return 0;
+}
+
+_start:
+call main(void);

@@ -1,0 +1,7 @@
+section .data:
+#include <io> from <std>
+section .text:
+#init printf()
+dec int32 main(void) { call printf("hello\n"); return 0; }
+_start:
+call main(void);

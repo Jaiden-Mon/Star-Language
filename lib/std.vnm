@@ -1,0 +1,58 @@
+section .data:
+
+#define sys_write: 0x2000004
+#define sys_read: 0x2000003
+#define fd_stdin: 0
+#define fd_stdout: 1
+#let input_buff: char[256]
+
+section .text:
+
+class io {
+public:
+    dec inl void printf(char* string) {
+        uint64 length = 0;
+        while (string[length] != 0) length++;
+
+        mov rax, sys_write
+        mov rdi, fd_stdout
+        mov rsi, string
+        mov rdx, length
+        syscall
+    }
+
+    dec inl char* read() {
+        int64 count = 0;            // declared first, so it can't clobber rax later
+
+        mov rax, sys_read
+        mov rdi, fd_stdin
+        mov rsi, input_buff
+        mov rdx, 255                // leave room for the final 0
+        syscall                     // rax = bytes read
+        mov count, rax
+
+        input_buff[count] = 0;
+        return input_buff;
+    }
+
+    dec inl void print_int(int64 n) {
+        char digits[24];
+        int32 i = 23;               // filled from the right
+        uint64 value = n;
+        if (n < 0) value = 0 - value;
+        do {
+            i--;
+            digits[i] = 48 + value % 10;    // 48 is '0'
+            value /= 10;
+        } while (value != 0);
+        if (n < 0) { i--; digits[i] = 45; } // 45 is '-'
+        char* text = &digits[i];
+        uint64 length = 23 - i;
+
+        mov rax, sys_write
+        mov rdi, fd_stdout
+        mov rsi, text
+        mov rdx, length
+        syscall
+    }
+};
