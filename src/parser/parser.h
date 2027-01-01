@@ -93,4 +93,3 @@ private:
     void synchronize_member();
  
 };
-

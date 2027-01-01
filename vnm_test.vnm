@@ -1,16 +1,16 @@
 section .data: //just like assembly, sections work kindof the same way
  
 #include <io> from <std> //includes the library used by the code (compiler handeles that)
- 
+#include <memory> from <std>
 //"#config" work alternatively to compiler flags 
 #config dec_skip: true  //declarated (C-like) funtions are default skipped, so they have to be explicitly called
 #config mem_default: fast_virtual //memory, when specified (with .phys) will be refer to the physicall address/space on memory, otherwise it'll default to the fastest place of memory (tested by the OS on instalation). 
  
  
-#define fmt_sum:     "Sum: %d"      
-#define fmt_prime:   "%d is prime"
-#define fmt_nprime:  "%d is not prime"
-#define fmt_fact:    "5! = %d"
+#define fmt_sum:     "Sum: %d \n"      
+#define fmt_prime:   "%d is prime \n"
+#define fmt_nprime:  "%d is not prime \n"
+#define fmt_fact:    "5! = %d \n"
  
 #let numbers: int32[5] = {2, 3, 4, 5, 6} //initializes the global variable, no need for section .bss. It is specifying the type here
 //otherwise it'll be:       32 * 5; or:     sizeof(int32)*5
@@ -55,6 +55,8 @@ struct Point { int32 x; int32 y; }
     lea  edi, [ebx - 1]
     call /factorial
     imul eax, ebx
+    pop rbx
+    pop rbp
     return
  
 //then, the C-like way: 
@@ -66,6 +68,9 @@ dec outl int32 is_prime(int32 n) {  //"outl" is optional in this case, since com
     }
     return 1;
 }
+
+#init malloc()
+#init free()
  
 //no need for "main" function tho. "main" here is just a convention. true start happens at the "_start:" label.
 dec inl int32 main(void) {
@@ -87,13 +92,18 @@ dec inl int32 main(void) {
         }
         i++;
     }
-    int32 *fact = call malloc(sizeof(int32), 0x90000).phys;  //especified to be addresed at physical memory address: 0x90000
+    
+
+    int32 *fact = call malloc(sizeof(int32));  //especified to be addresed at physical memory address: 0x90000
     mov edi, 5         //set argument before calling, assembly-style function expects edi = n
     call /factorial     //or like this
     mov *fact, eax      //factorial returns its result in eax, not ebx
  
     call printf(fmt_fact, *fact);
- 
+    
+    
+    call free(fact);
+
     return 0;
 }
  

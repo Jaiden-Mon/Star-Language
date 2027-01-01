@@ -408,11 +408,19 @@ std::optional<Type> Sema::resolve_call(const call_expr& c, uint32_t line) {
     }
 
     const CFuncDecl& decl = *f.c_decl;
-    if (c.args.size() != decl.params.size()) {
-        error(line, "'" + name + "' expects " + std::to_string(decl.params.size())
+    const size_t fixed = decl.params.size();
+    if (decl.variadic ? (c.args.size() < fixed || c.args.size() > 6) : c.args.size() != fixed) {
+        error(line, "'" + name + "' expects " + (decl.variadic ? std::to_string(fixed) + " to 6"
+                                                               : std::to_string(fixed))
                     + " argument(s), got " + std::to_string(c.args.size()));
     } else {
         for (size_t i = 0; i < c.args.size(); ++i) {
+            if (i >= fixed) {                                  // a '...' argument
+                if (arg_types[i] && !arg_types[i]->is_scalar())
+                    error(line, "Argument " + std::to_string(i + 1) + " of '" + name
+                                + "' must be a number or a pointer");
+                continue;
+            }
             auto pt = resolve_type(decl.params[i].type, line, false);
             if (pt && !pt->is_class() && arg_types[i])
                 check_convert(*arg_types[i], *pt, c.args[i].get(), line,
@@ -554,6 +562,11 @@ void Sema::resolve_c_function(const CFuncDecl& f, uint32_t line) {
     push_scope();
     for (const auto& p : f.params)
         declare_local(VarInfo::Kind::Param, p.name.name, resolve_type(p.type, line, false), nullptr, line);
+    if (f.variadic && f.params.size() < 6) {                   // 'va[i]' = the i-th extra argument
+        VarInfo* va = declare_local(VarInfo::Kind::Local, "va", int_type(64, true), nullptr, line);
+        va->is_array = true;
+        va->count = 6 - f.params.size();
+    }
     for (const auto& s : f.body.statements) resolve_stmt(s);
     pop_scope();
     labels_.clear();

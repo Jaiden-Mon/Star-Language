@@ -1,27 +1,70 @@
+// std.vnm: io (printf) and memory (malloc, free)
+
 section .data:
 
-#define sys_write: 0x2000004
+#let heap_mem: uint64[8192]          // 64 KiB arena used by malloc/free
+
+#let input_buff: char[256]
 #define sys_read: 0x2000003
 #define fd_stdin: 0
-#define fd_stdout: 1
-#let input_buff: char[256]
-
 section .text:
 
 class io {
 public:
-    dec inl void printf(char* string) {
-        uint64 length = 0;
-        while (string[length] != 0) length++;
-
-        mov rax, sys_write
-        mov rdi, fd_stdout
-        mov rsi, string
-        mov rdx, length
+// %d (int32), %s, %c, %%. At most 5 values after the format.
+dec void printf(char* fmt, ...) {
+    int32 i = 0;
+    int32 n = 0;                     // next extra argument
+    char buf[24];                    // digits of %d, or the character of %c
+    while (fmt[i] != 0) {
+        char* out = &fmt[i];         // what this round writes
+        int64 len = 1;
+        if (fmt[i] == 37 && fmt[i + 1] != 0) {       // '%'
+            char spec = fmt[i + 1];
+            i += 2;
+            if (spec == 37) {
+                out = "%";
+            } else if (n >= 5) {
+                len = 0;
+            } else if (spec == 100) {                // 'd'
+                int32 v = va[n];
+                int64 value = v;
+                bool neg = value < 0;
+                if (neg) value = -value;
+                int64 pos = 24;
+                do {
+                    pos -= 1;
+                    buf[pos] = 48 + value % 10;
+                    value /= 10;
+                } while (value != 0);
+                if (neg) { pos -= 1; buf[pos] = 45; }
+                out = &buf[pos];
+                len = 24 - pos;
+                n += 1;
+            } else if (spec == 115) {                // 's'
+                char* s = va[n];
+                out = s;
+                len = 0;
+                while (s[len] != 0) len += 1;
+                n += 1;
+            } else if (spec == 99) {                 // 'c'
+                buf[0] = va[n];
+                out = &buf[0];
+                n += 1;
+            } else {
+                len = 0;
+            }
+        } else {
+            i += 1;
+        }
+        mov rsi, out
+        mov rdx, len
+        mov rax, 0x2000004           // macOS write
+        mov rdi, 1                   // stdout
         syscall
     }
-
-    dec inl char* read() {
+}
+dec inl char* read() {
         int64 count = 0;            // declared first, so it can't clobber rax later
 
         mov rax, sys_read
@@ -34,25 +77,49 @@ public:
         input_buff[count] = 0;
         return input_buff;
     }
+};
 
-    dec inl void print_int(int64 n) {
-        char digits[24];
-        int32 i = 23;               // filled from the right
-        uint64 value = n;
-        if (n < 0) value = 0 - value;
-        do {
-            i--;
-            digits[i] = 48 + value % 10;    // 48 is '0'
-            value /= 10;
-        } while (value != 0);
-        if (n < 0) { i--; digits[i] = 45; } // 45 is '-'
-        char* text = &digits[i];
-        uint64 length = 23 - i;
+class memory {
+public:
+// Each block is [payload size in words][used 0/1][payload ...]. A size of 0 means "not set up yet".
+dec void* malloc(int64 bytes) {
+    if (bytes <= 0 || bytes > 65520) return 0;
+    if (heap_mem[0] == 0) heap_mem[0] = 8190;
 
-        mov rax, sys_write
-        mov rdi, fd_stdout
-        mov rsi, text
-        mov rdx, length
-        syscall
+    int64 need = (bytes + 7) / 8;
+    int64 i = 0;
+    while (i < 8192) {
+        int64 size = heap_mem[i];
+        if (heap_mem[i + 1] == 0 && size >= need) {
+            if (size >= need + 3) {                    // split off the rest
+                int64 rest = i + 2 + need;
+                heap_mem[rest] = size - need - 2;
+                heap_mem[rest + 1] = 0;
+                heap_mem[i] = need;
+            }
+            heap_mem[i + 1] = 1;
+            return &heap_mem[i + 2];
+        }
+        i += size + 2;
     }
+    return 0;                                          // out of memory
+}
+
+// Ignores 0 and pointers that malloc did not return. Merges neighbouring free blocks.
+dec void free(void* p) {
+    int64 i = 0;
+    int64 prev = -1;                                   // previous block, if it is free
+    while (i < 8192 && heap_mem[i] != 0) {
+        if (&heap_mem[i + 2] == p) heap_mem[i + 1] = 0;
+        int64 next = i + heap_mem[i] + 2;
+        if (heap_mem[i + 1] == 0 && prev >= 0) {
+            heap_mem[prev] += heap_mem[i] + 2;
+        } else if (heap_mem[i + 1] == 0) {
+            prev = i;
+        } else {
+            prev = -1;
+        }
+        i = next;
+    }
+}
 };

@@ -271,6 +271,7 @@ struct CFuncDecl {
     TypeRef return_type;
     identifier name;
     std::vector<Param> params;
+    bool variadic = false;     // 'f(char* fmt, ...)'
     BlockStmt body;
     uint32_t line;
 };

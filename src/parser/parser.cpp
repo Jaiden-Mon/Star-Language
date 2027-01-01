@@ -652,6 +652,12 @@ CFuncDecl Parser::parse_c_function() {
         advance();                                              // (void) -> no params
     } else if (!check(T::RIGHT_PAREN)) {
         do {
+            if (match(T::DOT)) {                                // '...' must come last
+                expect(T::DOT, "Expected '...'");
+                expect(T::DOT, "Expected '...'");
+                fn.variadic = true;
+                break;
+            }
             Param p;
             p.type = parse_type();
             p.name.name = expect(T::IDENTIFIER, "Expected a parameter name").lexeme;

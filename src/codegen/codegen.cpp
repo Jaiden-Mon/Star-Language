@@ -90,6 +90,14 @@ void CodeGen::gen_function(const CFuncDecl& f, uint32_t line) {
         const int w = width_index(*p.type);
         emit(std::string("mov ") + size_name[w] + " " + frame_address(p) + ", " + arg_regs[w][i]);
     }
+    if (f.variadic) {                                   // the other registers -> 'va'
+        for (const VarInfo* v : info.locals) {
+            if (v->name != "va") continue;
+            for (size_t i = f.params.size(); i < 6; ++i)
+                emit("mov qword " + frame_address(*v, 8 * (i - f.params.size())) + ", " + arg_regs[3][i]);
+            break;                                      // the first 'va' is the built-in one
+        }
+    }
     for (const auto& s : f.body.statements) gen_stmt(*s);
     label(ret_label);
     emit("leave");
@@ -586,7 +594,7 @@ void CodeGen::gen_call(const call_expr& c, uint32_t) {
     for (size_t i = 0; i < c.args.size(); ++i) {
         scalar_operand(*c.args[i]);
         gen_expr(*c.args[i]);
-        convert(*info.params[i]->type);
+        if (i < info.params.size()) convert(*info.params[i]->type);   // '...' values go as they are
         emit("push rax");
     }
     for (size_t i = c.args.size(); i-- > 0;) emit(std::string("pop ") + arg_regs[3][i]);
